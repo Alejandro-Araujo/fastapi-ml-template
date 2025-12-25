@@ -1,35 +1,71 @@
-# /Dockerfile
+# ==========================================
+# Stage 1: Base Python setup
+# ==========================================
+FROM python:3.13-slim-bookworm AS python-base
 
-# 1. Builder stage: Install dependencies using uv
-FROM python:3.13-slim-bookworm AS builder
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+# Configure Python to run in optimized mode
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 
 WORKDIR /app
 
-# Install dependencies first (caching layer)
+# ==========================================
+# Stage 2: Builder (Install dependencies)
+# ==========================================
+FROM python-base AS builder
+
+# Pin uv version for reproducibility
+COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /bin/uv
+
 COPY pyproject.toml uv.lock ./
-# --frozen ensures we use exact versions from uv.lock
-# --no-install-project installs deps but not the app itself yet
-RUN uv sync --frozen --no-install-project --no-dev
 
-# 2. Runtime stage
-FROM python:3.13-slim-bookworm
+# Create TWO separate virtual environments:
+# 1. For Development: Includes 'dev' dependencies (pytest, ruff, etc.)
+RUN uv sync --frozen --no-install-project --dev --install-dir /app/.venv_dev
 
-WORKDIR /app
+# 2. For Production: Lean, only runtime dependencies
+RUN uv sync --frozen --no-install-project --no-dev --install-dir /app/.venv_prod
 
-# Copy virtual environment from builder
-COPY --from=builder /app/.venv /app/.venv
+# ==========================================
+# Stage 3: Development
+# ==========================================
+FROM python-base AS development
 
-# Copy application code
+# Copy the DEVELOPMENT venv
+COPY --from=builder /app/.venv_dev /app/.venv
+
+# Add venv to PATH
+ENV PATH="/app/.venv/bin:$PATH"
+
 COPY . .
 
-# Add virtual environment to PATH
-ENV PATH="/app/.venv/bin:$PATH"
-ENV PYTHONPATH="/app:$PYTHONPATH"
+# Run in development mode with hot-reload
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
-# Runtime configuration
-ENV PORT=8000
+# ==========================================
+# Stage 4: Production
+# ==========================================
+FROM python-base AS production
+
+# Create a non-root user for security
+RUN groupadd -r app && useradd -r -g app app
+
+# Copy ONLY the PRODUCTION venv (no uv binary, no cache)
+COPY --from=builder --chown=app:app /app/.venv_prod /app/.venv
+
+# Copy application code
+COPY --chown=app:app . .
+
+# Set environment variables
+ENV PATH="/app/.venv/bin:$PATH"
+ENV PYTHONPATH="/app"
+
+# Switch to non-root user
+USER app
+
 EXPOSE 8000
 
-# Run with uvicorn
+# Run in production mode
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -23,12 +23,17 @@ jobs:
         uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
+          # Rebuild cache only when lockfile changes
+          cache-dependency-glob: "uv.lock"
 
       - name: Set up Python
+        # uv automatically reads the version from .python-version or pyproject.toml
         run: uv python install
 
       - name: Install dependencies
+        # Sync using the lockfile to ensure reproducibility (dev deps included by default)
         run: uv sync --frozen
 
       - name: Run quality checks
+        # Run Makefile targets (which internally use 'uv run' for isolation)
         run: make check

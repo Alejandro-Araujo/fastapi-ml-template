@@ -38,6 +38,7 @@ dev = [
     "pre-commit>=4.0.1",
     "pandas-stubs>=2.2.3.241126",
     "types-pyyaml>=6.0.12.20241221",
+    "pytest-watcher>=0.4.3",
 ]
 
 [build-system]

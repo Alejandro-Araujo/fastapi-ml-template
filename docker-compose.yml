@@ -1,0 +1,36 @@
+services:
+  api:
+    build:
+      context: .
+      # Target the development stage to include testing tools and hot-reload
+      target: development
+    image: fastapi-ml-template:dev
+    container_name: fastapi-ml-app
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+      - PYTHONDONTWRITEBYTECODE=1
+      - WATCH_FILES=true
+      - UV_COMPILE_BYTECODE=1
+    volumes:
+      # 1. Mount source code for Hot-Reloading
+      - .:/app
+      # 2. Anonymous Volumes (Filesystem Protection)
+      # Prevent the host (Windows/Mac) from overwriting critical Linux container files
+      # or mixing binary architectures (OS specific venvs).
+      - /app/.venv
+      - /app/.uv
+      - /app/__pycache__
+    restart: unless-stopped
+
+    healthcheck:
+      # Robust native Python health check (no curl required)
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      # Give a 10s grace period for ML models to load into memory
+      start_period: 10s
